@@ -65,6 +65,9 @@ def build_model(
         ),
     )
     big_m = inst.big_m()
+    if fixed_production is not None:  # a frozen lot may exceed this window's demand
+        frozen = fixed_production.shape[1]
+        big_m[:, :frozen] = np.maximum(big_m[:, :frozen], fixed_production)
 
     if formulation == "bigm":
         m.s = pyo.Var(m.I, m.T, domain=pyo.NonNegativeReals)
@@ -115,12 +118,18 @@ def build_model(
         m.setup_link = pyo.Constraint(
             m.W, rule=lambda m, i, t, tau: m.w[i, t, tau] <= d[i, tau] * m.y[i, t]
         )
+        # e = stock made beyond the window's demand; only needed when production is frozen
+        line = (inst.capacity + inst.max_overtime)[None, :] / a[:, None]
+        m.e = pyo.Var(m.I, m.T, domain=pyo.NonNegativeReals)
         m.production = pyo.Constraint(
             m.I,
             m.T,
             rule=lambda m, i, t: (
-                m.x[i, t] == sum(m.w[i, t, tau] for tau in made_for.get((i, t), []))
+                m.x[i, t] == sum(m.w[i, t, tau] for tau in made_for.get((i, t), [])) + m.e[i, t]
             ),
+        )
+        m.setup_link_e = pyo.Constraint(
+            m.I, m.T, rule=lambda m, i, t: m.e[i, t] <= line[i, t] * m.y[i, t]
         )
 
         def unit_cost(i, t, tau):
@@ -129,6 +138,7 @@ def build_model(
         m.cost = pyo.Objective(
             expr=sum(f[i] * m.y[i, t] for i in m.I for t in m.T)
             + sum(unit_cost(i, t, tau) * m.w[i, t, tau] for i, t, tau in pairs)
+            + sum(h[i] * (n - t) * m.e[i, t] for i in m.I for t in m.T)
             + inst.overtime_cost * sum(m.o[t] for t in m.T)
             + constant,
             sense=pyo.minimize,
