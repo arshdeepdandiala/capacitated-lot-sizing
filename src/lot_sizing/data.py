@@ -82,7 +82,7 @@ def generate_instance(
     seed: int = 7,
     n_items: int = 10,
     n_weeks: int = 12,
-    utilisation: float = 0.80,
+    utilisation: float = 0.70,
     seasonality: float = 0.15,
     noise_cv: float = 0.20,
     initial_weeks: float = 1.0,
