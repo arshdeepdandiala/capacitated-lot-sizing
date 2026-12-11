@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lot-sizing"
-version = "0.1.0"
+version = "1.0.0"
 description = "Capacitated multi-item lot sizing (MILP) with setup times, a planner-style baseline and rolling-horizon re-planning."
 readme = "README.md"
 license = { text = "MIT" }
