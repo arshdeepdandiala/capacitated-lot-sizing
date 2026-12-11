@@ -103,7 +103,14 @@ The output is the trade-off curve planners argue about: a longer frozen window m
 Single bottleneck, no multi-level bill of materials, no sequence-dependent changeovers, deterministic times. Each of these is a known extension and is listed in section 6, not built.
 
 ## 3. Approach and solver choice
-_TBD._
+
+**Pyomo + HiGHS.** Pyomo keeps the model readable and solver-neutral: the same `build_model` runs on Gurobi or CPLEX by changing one line in `solve.py`. HiGHS is the best free MILP solver and is installed with `pip`, so anyone can reproduce the results.
+
+**Both formulations are built, and the tighter one is the default.** On the 12-week base case (seeds 7, 8, 9), the LP relaxation of the big-M model reaches only **14–17%** of the optimal cost, because a fractional setup pays a tiny share of its cost. The facility-location model reaches **99.5–99.8%**. HiGHS therefore proves optimality (0.1% gap) in **0.3–3.4 s** with facility location and 2.1–4.0 s with big-M. The gap widens with load: at 80% processing load, big-M still had a 0.7% gap after 120 s.
+
+**Every plan is costed the same way.** `solve.evaluate` recomputes inventory, backlog and overtime from a production plan using the balance equation. The MILP's own objective is checked against it in the tests, and the planner baseline goes through the same function, so the comparison is like for like.
+
+**Load level is a deliberate choice.** The CLSP with setup times has a known hardness cliff as capacity tightens. The base case uses a 70% processing load, which with changeovers fills most of the regular hours. Higher loads are tested in the sensitivity analysis with a time limit, and the reported gap is shown.
 
 ## 4. Results
 _TBD._
