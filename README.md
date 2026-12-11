@@ -79,7 +79,7 @@ $$
 \end{aligned}
 $$
 
-Without capacity, this LP already gives integer solutions. With capacity it is much tighter than the big-M form. It uses $|I| \cdot n^2/2$ variables instead of $|I| \cdot n$, which is cheap at 12 weeks. **Both formulations are implemented, and the README will report the LP gap and solve time of each.** This is the "defend your formulation" part of the project. The facility-location form is used on the pure CLSP (no overtime or backlog) for the benchmark comparison.
+Without capacity, this LP already gives integer solutions. With capacity it is much tighter than the big-M form. It uses $|I| \cdot n^2/2$ variables instead of $|I| \cdot n$, which is cheap at 12 weeks. **Both formulations are implemented, and the README will report the LP gap and solve time of each.** This is the "defend your formulation" part of the project. The facility-location form is compared on the pure CLSP (no overtime or backlog) on generated test instances.
 
 ### Baseline: what the ERP planner does today
 
