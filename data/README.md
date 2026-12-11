@@ -19,7 +19,7 @@ hand-solved tests.
 | Regular capacity | 80 h/week (2 shifts × 5 days) | typical two-shift plant |
 | Overtime | up to 16 h/week at $150/h | one Saturday, crew premium + overhead |
 | Line rate | 100–250 cases/h per product | |
-| Load | demand scaled so processing uses 80% of regular hours | a busy but not overloaded line |
+| Load | demand scaled so processing uses 70% of regular hours; changeovers take most of the rest | a busy line: at 80% the plan needs overtime most weeks (tested in the sensitivity) |
 | Setup time | 2–6 h per changeover | one changeover of every product = 51% of a week, so not every product can run every week |
 | Setup cost | $60/h crew × setup time + $100–400 scrap and cleaning | |
 | Unit cost | $20–60 per case | |
