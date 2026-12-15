@@ -1,5 +1,9 @@
 # capacitated-lot-sizing
 
+[![CI](https://github.com/arshdeepdandiala/capacitated-lot-sizing/actions/workflows/ci.yml/badge.svg)](https://github.com/arshdeepdandiala/capacitated-lot-sizing/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
 Plan what a bottleneck production line makes each week, and how much, so that demand is met
 at the lowest setup and holding cost, and keep the plan stable when it is re-planned every week.
 
@@ -171,3 +175,7 @@ python -m lot_sizing.analysis                   # results/ and docs/figures/ (~2
 ```
 
 `pytest` runs the tests (hand-solved cases, both formulations, baseline, rolling horizon) in about a second.
+
+## Related projects
+
+Sister repos: [demand-forecast-replenishment](https://github.com/arshdeepdandiala/demand-forecast-replenishment), [inventory-optimization](https://github.com/arshdeepdandiala/inventory-optimization), [supplier-allocation-milp](https://github.com/arshdeepdandiala/supplier-allocation-milp). Portfolio and case studies: [arshdeepsingh.ca](https://arshdeepsingh.ca).

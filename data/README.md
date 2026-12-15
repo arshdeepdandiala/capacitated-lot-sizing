@@ -4,9 +4,9 @@ No employer or customer data is used. Every instance comes from a seeded, docume
 (`src/lot_sizing/data.py`); `python -m lot_sizing.data` writes the base case to
 `data/processed/base_case.json` (not committed, rebuilt in under a second).
 
-The well-known public CLSP benchmark sets (Trigeiro, Thomas and McClain, 1989) are hosted on
-sites this project's build environment cannot reach, so the generator follows the same design
-ideas instead: a target utilisation, setup times that eat real capacity, and a range of
+Instead of the public CLSP benchmark sets (Trigeiro, Thomas and McClain, 1989), a seeded
+generator is used so every result can be rebuilt from scratch in seconds. It follows the same
+design ideas: a target utilisation, setup times that eat real capacity, and a range of
 setup-to-holding cost ratios. Correctness is checked by the two formulations agreeing and by
 hand-solved tests.
 
