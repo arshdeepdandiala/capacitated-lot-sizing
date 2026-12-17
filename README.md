@@ -4,178 +4,183 @@
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-Plan what a bottleneck production line makes each week, and how much, so that demand is met
-at the lowest setup and holding cost, and keep the plan stable when it is re-planned every week.
+A weekly production plan for a two-level plant: mixing tanks make bulk recipes, and packing lines fill them into
+retail SKUs a week later. A mixed-integer program plans every tank and line together. It is compared with what an
+ERP does (MRP level by level, then capacity repair), re-planning every week for a year on real forecasts and real
+sales.
 
-> **Result:** re-planned every week for a year with a 2-week frozen window, the MILP plan costs **13% less** than an ERP planner's POQ-plus-repair plan ($220K against $254K) at the same 100% on-time delivery, with **35% fewer near-term schedule changes**.
+> **Result:** over 51 weeks of real Walmart M5 sales, the MIP plan costs **29% less** than MRP with capacity repair
+> ($522K against $738K, each at its best frozen window) and ships **99.9% of orders on time against 98.1%**. It
+> stays 16–71% cheaper at a higher fill rate in every sensitivity scenario.
+
+v2 is core repo 4 of 5 in a connected portfolio. Demand comes from the
+[forecasting engine](https://github.com/arshdeepdandiala/demand-forecast-replenishment). The SKUs are the 30 items
+that [supplier-allocation-milp](https://github.com/arshdeepdandiala/supplier-allocation-milp) buys, and the
+safety-stock logic follows [inventory-optimization](https://github.com/arshdeepdandiala/inventory-optimization).
+The single-line v1 is in [docs/v1.md](docs/v1.md).
 
 ## 1. Business problem
 
-A mid-size consumer-goods manufacturer fills 10 products on one bottleneck line. Every switch from one product to another takes a changeover (cleaning, retooling), which costs money and, worse, eats line hours. Planners build a 12-week plan in the ERP: MRP proposes lot sizes item by item, the plan overloads some weeks, and someone moves lots by hand or books overtime. The plan is redone every week as orders change, and the shop floor complains that it never stops moving.
+A food co-packer supplies a distributor's California DC. Two mixing tanks make 8 bulk recipes, and two packing lines
+fill them into 30 retail SKUs. Every tank clean and every line changeover costs money and eats hours, and a SKU can
+only be packed once its bulk was made, a week earlier. Today the planner runs MRP in the ERP: lot sizes per SKU,
+exploded into bulk orders a week earlier, then capacity planning shows the overloaded weeks and someone moves lots
+or books overtime. The plan is redone every week as the forecast changes.
 
-**Question:** each week, which products should run and how much, so that demand is met at the lowest total of changeover, holding, overtime and late-delivery cost? And how do we keep that plan stable when it is re-planned every week?
+**Question:** each week, what should every tank and line make, and how much, to meet demand at the lowest total of
+changeover, holding, overtime and late-order cost? How much does planning both levels together save over MRP, and
+can it be re-planned every week fast enough?
+
+This is the "making and packing" case of Pochet and Wolsey, *Production Planning by Mixed Integer Programming*
+(§14.1), rebuilt on public demand.
 
 ## 2. Mathematical formulation
 
-Multi-item **capacitated lot-sizing problem (CLSP) with setup times**, single machine, big-bucket (several products per week). Overtime and backlog are allowed at a price, so the plan is always feasible and its cost shows what capacity is worth.
-
-### Sets
-
-| Symbol | Meaning |
-| --- | --- |
-| $I$ | products (items) |
-| $T = \{1,\dots,n\}$ | weeks in the planning horizon |
-
-### Parameters
-
-| Symbol | Meaning | Unit |
-| --- | --- | --- |
-| $d_{it}$ | demand for item $i$ due in week $t$ | units |
-| $C_t$ | regular line hours in week $t$ | h |
-| $\bar O_t$ | maximum overtime in week $t$ | h |
-| $a_i$ | processing time | h / unit |
-| $b_i$ | setup (changeover) time | h |
-| $f_i$ | setup cost (labour, scrap, cleaning) | \$ / setup |
-| $h_i$ | holding cost | \$ / unit / week |
-| $p_i$ | backlog penalty | \$ / unit / week |
-| $c^O$ | overtime cost | \$ / h |
-| $s_{i0}$ | starting inventory | units |
-
-### Decision variables
+Multi-level capacitated lot sizing (MLCLSP; P&W ch. 13): big buckets, setup times, a one-week lead time from tank to
+line.
 
 | Symbol | Meaning |
 | --- | --- |
-| $x_{it} \ge 0$ | units of $i$ produced in week $t$ |
-| $y_{it} \in \{0,1\}$ | 1 if the line is set up for $i$ in week $t$ |
-| $s_{it} \ge 0$ | inventory of $i$ at the end of week $t$ |
-| $r_{it} \ge 0$ | backlog of $i$ at the end of week $t$ (demand not yet met) |
-| $o_t \ge 0$ | overtime hours used in week $t$ |
+| $I$, $I^F \subset I$ | all items (30 SKUs and 8 recipes); SKUs, the only items with external demand |
+| $R$, $I_k$ | resources (2 tanks, 2 lines); items made on resource $k$ |
+| $\Gamma(i)$, $\rho_{ij}$ | items that use $i$; kg of recipe $i$ per unit of SKU $j$ |
+| $d_{it}$ | demand for SKU $i$ in week $t$ (engine forecast when planning, actual sales when executing) |
+| $a_i$, $b_i$ | processing hours per unit and setup hours |
+| $C_k$, $\bar O_k$, $c^O_k$ | regular hours, overtime limit and overtime cost of resource $k$ |
+| $f_i$, $h_i$, $p_i$ | setup cost, holding cost per unit-week, late-order penalty per unit-week |
+| $\lambda_i$ | lead time: 1 week for recipes, 0 for SKUs |
 
-### Objective
+Decisions: production $x_{it} \ge 0$, setup $y_{it} \in \{0,1\}$, stock $s_{it} \ge 0$, SKU backlog
+$r_{it} \ge 0$, overtime $o_{kt} \ge 0$.
 
-$$
-\min \; \sum_{i \in I}\sum_{t \in T} \big( f_i\, y_{it} + h_i\, s_{it} + p_i\, r_{it} \big) \;+\; \sum_{t \in T} c^O o_t
-$$
+```math
+\min \sum_{i,t} \big(f_i y_{it} + h_i s_{it}\big) + \sum_{i \in I^F,\, t} p_i r_{it} + \sum_{k,t} c^O_k o_{kt}
+```
 
-### Constraints
-
-$$
+```math
 \begin{aligned}
-& s_{i,t-1} - r_{i,t-1} + x_{it} - s_{it} + r_{it} = d_{it} && \forall i, t && \text{(inventory balance, } r_{i0} = 0\text{)} \\
-& \sum_{i \in I} \big( a_i\, x_{it} + b_i\, y_{it} \big) \le C_t + o_t && \forall t && \text{(capacity incl. setup time)} \\
-& o_t \le \bar O_t && \forall t && \text{(overtime limit)} \\
-& x_{it} \le M_{it}\, y_{it} && \forall i, t && \text{(produce only if set up)} \\
-& r_{in} = 0 && \forall i && \text{(no backlog left at the end of the horizon)}
+&\text{(1) Balance} && s_{i,t-1} + x_{i,t-\lambda_i} - s_{it} = d_{it} - r_{it} + r_{i,t-1} + \textstyle\sum_{j \in \Gamma(i)} \rho_{ij}\, x_{jt} && \forall i, t \\
+&\text{(2) Capacity} && \textstyle\sum_{i \in I_k} (a_i x_{it} + b_i y_{it}) \le C_k + o_{kt},\quad o_{kt} \le \bar O_k && \forall k, t \\
+&\text{(3) Setup} && x_{it} \le M_{it}\, y_{it} && \forall i, t
 \end{aligned}
-$$
+```
 
-**Big-M, chosen tight on purpose.** $M_{it} = \min\Big\{ \frac{C_t + \bar O_t - b_i}{a_i},\; \sum_{\tau \in T} d_{i\tau} - s_{i0} \Big\}$: never more than the line can make that week, and never more than the item's whole net demand. A loose $M$ (say $10^6$) gives the same optimum but a much weaker LP relaxation, so the solver branches far more.
+A recipe cannot be late ($r_{it} = 0$); it can only hold up packing. Big-M is tight: the hours the resource has
+that week, capped by the item's remaining net echelon demand.
 
-### Tighter formulation (facility location)
+**The reformulation that makes it solvable.** The natural model's LP relaxation pays for a fraction $x/M$ of each
+setup, so its bound is weak. Two steps from P&W fix that:
 
-The model above is correct but its LP relaxation is weak: a fractional $y_{it} = x_{it}/M_{it}$ pays only a sliver of the setup cost. The facility-location reformulation (Krarup and Bilde, 1977) splits production by the week it serves. With $w_{it\tau} \ge 0$ = units made in week $t$ for demand of week $\tau$ (net of starting inventory, $\tau \ge t$ when no backlog is used):
-
-$$
-\begin{aligned}
-& \sum_{t \le \tau} w_{it\tau} = d_{i\tau} && \forall i, \tau \\
-& w_{it\tau} \le d_{i\tau}\, y_{it} && \forall i, t \le \tau \\
-& x_{it} = \textstyle\sum_{\tau \ge t} w_{it\tau}, \quad \text{holding cost } = \textstyle\sum h_i (\tau - t)\, w_{it\tau}
-\end{aligned}
-$$
-
-Without capacity, this LP already gives integer solutions. With capacity it is much tighter than the big-M form. It uses $|I| \cdot n^2/2$ variables instead of $|I| \cdot n$, which is cheap at 12 weeks. **Both formulations are implemented, and the README will report the LP gap and solve time of each.** This is the "defend your formulation" part of the project. The facility-location form is compared on the pure CLSP (no overtime or backlog) on generated test instances.
-
-### Baseline: what the ERP planner does today
-
-1. **MRP lot sizing per item, ignoring capacity:** periodic order quantity (POQ). Each item is made every $P_i = \text{round}\big(\sqrt{2 f_i / (h_i \bar d_i)}\big)$ weeks, covering the next $P_i$ weeks of net demand. This is the EOQ logic behind most ERP lot-sizing settings.
-2. **Capacity repair, by hand:** walk backwards from the last week. If a week is overloaded, move whole or partial lots to the nearest earlier week with spare hours (paying holding cost). If none, book overtime up to $\bar O_t$. Anything left becomes backlog.
-
-The baseline is costed with the same objective, so every number is like for like.
-
-### Rolling horizon: re-planning every week
-
-In practice the 12-week plan is rebuilt every week with new demand. The simulation runs 52 weeks:
-
-- In week $k$, solve the model for weeks $k, \dots, k+11$ on the **forecast** (actual demand plus noise that shrinks closer to the due week).
-- **Frozen window:** decisions for weeks $k, \dots, k+F-1$ stay as planned last week ($F = 0, 1, 2, 4$ compared). Only week $k$ is executed against **actual** demand, and any shortfall becomes backlog.
-- **Safety stock**, as an ERP holds it: planning may only use stock above $SS_i = z \, \bar d_i \sqrt{\sum_{\ell=1}^{F+1} \sigma_\ell^2}$, where $\sigma_\ell$ is the forecast CV at lead time $\ell$ and $z = 1.65$. The buffer covers the weeks the plan can no longer change. Both policies use the same buffer.
-- Track realised cost, on-time fill rate and **schedule changes**: the share of setup decisions in the next 4 weeks that differ from last week's plan (what the shop floor feels).
-
-The output is the trade-off curve planners argue about: a longer frozen window means a calmer shop floor but higher cost.
-
-### Scope guard
-
-Single bottleneck, no multi-level bill of materials, no sequence-dependent changeovers, deterministic times. Each of these is a known extension and is listed in section 6, not built.
+1. **Echelon demand** (§13.1.2): every recipe's demand is the external demand of the SKUs it goes into, which is
+   data. Each item then has a single-item lot-sizing structure of its own.
+2. **Facility location on net echelon demand** (§13.1.3, ch. 4–5): split production $w_{it\tau}$ by the week $\tau$
+   of echelon demand it serves, with $\sum_t w_{it\tau} = D_{i\tau}$, $w_{it\tau} \le D_{i\tau}\, y_{it}$ and
+   $\sum_\tau w_{it\tau} \le x_{it}$, using only pairs that arrive on time ($t + \lambda_i \le \tau$). The relaxation
+   now has to pay for almost whole setups. The split is valid only when every order is met on time, so this form
+   plans without backlog.
 
 ## 3. Approach and solver choice
 
-**Pyomo + HiGHS.** Pyomo keeps the model readable and solver-neutral: the same `build_model` runs on Gurobi or CPLEX by changing one line in `solve.py`. HiGHS is the best free MILP solver and is installed with `pip`, so anyone can reproduce the results.
+**Pyomo + HiGHS**, free and reproducible; Gurobi or CPLEX is a one-line change in the solver call.
 
-**Both formulations are built, and the tighter one is the default.** On the 12-week base case (seeds 7, 8, 9), the LP relaxation of the big-M model reaches only **14–17%** of the optimal cost, because a fractional setup pays a tiny share of its cost. The facility-location model reaches **99.5–99.8%**. HiGHS therefore proves optimality (0.1% gap) in **0.3–3.4 s** with facility location and 2.1–4.0 s with big-M. The gap widens with load: at 80% processing load, big-M still had a 0.7% gap after 120 s.
-
-**Every plan is costed the same way.** `solve.evaluate` recomputes inventory, backlog and overtime from a production plan using the balance equation. The MILP's own objective is checked against it in the tests, and the planner baseline goes through the same function, so the comparison is like for like.
-
-**Load level is a deliberate choice.** The CLSP with setup times has a known hardness cliff as capacity tightens. The base case uses a 70% processing load, which with changeovers fills most of the regular hours. Higher loads are tested in the sensitivity analysis with a time limit, and the reported gap is shown.
+- **Formulation (M2).** On 5 static 12-week windows of real sales, the facility-location form reaches **88% of the
+  best plan with its LP bound, against 28%** for the natural and echelon-stock forms. In 60 s it finds plans 9%
+  cheaper ($80.3K against $88.6K) with a 10% gap, but no form proves optimality.
+- **Heuristics (M3, P&W §3.6).** Relax-and-fix (setups binary in a 3-week block, relaxed later) builds a plan;
+  fix-and-optimize (Helber and Sahling, 2010) then frees one resource or one 4-week block at a time. With the same
+  60 s, it beats the full MIP in 4 of 5 windows and is 29% cheaper than MRP. It is the weekly planner.
+- **Baseline (M3).** MRP as an ERP runs it: periodic order quantity per SKU, capacity repair per line, explode into
+  recipe orders a week earlier, lot-size and repair per tank, then a component-availability check that moves packing
+  to the week its bulk exists.
+- **Rolling run (M4).** Every week of the M5 hold-out year, both policies plan 12 weeks on the engine's forecast,
+  keep $F$ frozen weeks from last week's plan, and run the week against **actual** sales. Production is cut to the
+  hours and bulk that exist; what cannot ship is late. Both hold the same safety stock, $z = 1.65$ times the
+  forecast error over the $F + 2$ weeks a plan cannot react to (frozen weeks, this week, the bulk lead time). The MIP
+  gets 25 s a week. Demand that no plan could meet on time is moved a week first; if no on-time plan exists, the
+  natural model with backlog plans that week.
+- **One evaluator.** Every plan is costed from its production quantities alone (`multilevel.evaluate` for static
+  plans, `ml_rolling.execute` for executed weeks), so all comparisons are like for like.
 
 ## 4. Results
 
-52 weeks of weekly re-planning on the base case: 12-week plans, 2 frozen weeks, forecast error growing to 25% CV at 8 weeks out, and safety stock for both policies.
+51 weekly re-plans, May 2015 to May 2016, on the CA DC's real sales of 30 food items, scaled to a plant serving
+about 20 such DCs (`results/v2_rolling.csv`).
 
-| Policy | Changeovers | Holding | Overtime | Late | **Total** | On-time fill | Schedule changes (next 4 wks) |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Planner: POQ + capacity repair | $127.8K | $101.8K | $24.5K (163 h) | $0 | **$254.1K** | 100% | 11.3% |
-| **MILP (facility location)** | $125.3K | $94.0K | $1.0K (7 h) | $0 | **$220.3K (−13%)** | 100% | **7.4%** |
+| Frozen weeks $F$ | MRP + repair | MRP fill | **MIP** | **MIP fill** | Saving | Near-term changes MRP → MIP |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | $904.0K | 96.4% | **$522.2K** | **99.9%** | −42% | 23.7% → 23.4% |
+| 1 | $738.3K | 98.1% | $545.4K | 99.5% | −26% | 18.4% → 17.3% |
+| 2 | $849.7K | 96.7% | $605.5K | 99.0% | −29% | 12.9% → 11.4% |
+| 4 | $960.8K | 94.8% | $643.5K | 98.5% | −33% | 0% → 0% |
 
-![Cost breakdown](docs/figures/cost_breakdown.png)
+![Cost against schedule changes](docs/figures/v2_rolling_frontier.png)
 
-- **13% cheaper ($34K a year) at the same 100% on-time delivery.** Most of the saving is overtime. The planner fixes overloads one week at a time and books 163 hours of overtime. The MILP sees the whole horizon, builds ahead in quiet weeks, and needs 7 hours.
-- **A calmer schedule, not a busier one.** The MILP changes 7.4% of near-term setups from one week to the next, against 11.3% for the planner. Over the full 12-week horizon it re-plans slightly more (22% against 20%), but those changes are far out, where they cost nothing.
-- **Formulation matters.** On static 12-week plans (5 seeds), the facility-location LP bound reaches 99.5–99.8% of the optimum against 15–17% for big-M. At 80% load, big-M hit the 60 s limit on 2 of 5 seeds, while facility location proved optimality within 0.5% on all 5. The static MILP beats the planner by 7–19% at 70% load and by 14–44% at 80%.
-
-![Cost vs schedule changes](docs/figures/cost_vs_nervousness.png)
-
-**The frozen-window trade-off.** Each extra frozen week calms the floor and costs money: the plan reacts later, so it needs more safety stock and loses chances to combine runs. For the MILP, going from 0 to 2 frozen weeks halves near-term changes (14.8% to 7.4%) and costs 19% more ($184.5K to $220.3K). The MILP is 13–19% cheaper than the planner at every window, and calmer at every window.
+- **29% cheaper, about $216K a year, at a higher fill rate.** Each policy is compared at its own best frozen
+  window (MIP at $F = 0$, MRP at $F = 1$). The MIP is cheaper at every window and in 40 of 51 weeks at $F = 1$.
+- **It buys changeovers to avoid overtime and late orders.** At $F = 1$ it spends $41K more on setups and saves
+  $102K of overtime, $72K of late orders and $61K of holding. MRP sizes each level alone and only then meets the
+  tanks' limits.
+- **MRP needs a frozen week; the MIP does not.** Without one, 8% of the packing MRP plans for the current week has
+  no bulk, because last week's tank plan was made for a different packing plan. The MIP plans both levels together.
+- **Calm costs money for both.** Freezing 4 weeks removes all near-term changes and costs the MIP 23%. Its schedule
+  is as calm as MRP's at every window (within 1.5 points), so the saving does not come from a more nervous plan.
+- **Fast enough.** 203 of 204 weekly MIP plans were on time in 18–25 s; one week needed the backlog fallback.
 
 ## 5. Sensitivity and scenario analysis
 
-All runs use 52 weeks and 2 frozen weeks (`results/sensitivity.csv`).
+One change at a time, 51 weeks, 1 frozen week (MRP's best) (`results/v2_sensitivity.csv`).
 
-| Scenario | Planner | MILP | Saving | On-time fill (planner / MILP) |
-| --- | ---: | ---: | ---: | ---: |
-| **Base case** | $254.1K | $220.3K | **13%** | 100% / 100% |
-| Load 60% | $223.8K | $202.8K | 9% | 100% / 100% |
-| Load 75% | $275.8K | $233.6K | 15% | 100% / 100% |
-| Setup cost ×0.5 | $204.0K | $159.0K | 22% | 99.7% / 100% |
-| Setup cost ×2 | $357.1K | $314.5K | 12% | 99.8% / 100% |
-| Late penalty ×3 | $254.1K | $233.2K | 8% | 100% / 100% |
-| Forecast error 10% | $229.8K | $183.7K | 20% | 100% / 100% |
-| Forecast error 40% | $282.4K | $249.3K | 12% | 100% / 100% |
-| No safety stock | $248.7K | $233.7K | 6% | 98.2% / 97.7% |
+| Scenario | MRP + repair | MRP fill | MIP | MIP fill | Saving |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Base | $738.3K | 98.1% | $545.4K | 99.5% | −26% |
+| Perfect forecast | $672.8K | 96.8% | $351.9K | 100.0% | −48% |
+| No safety stock | $795.0K | 94.3% | $556.9K | 95.7% | −30% |
+| Load 85% (from 70%) | $2,563.0K | 91.6% | $750.6K | 98.4% | −71% |
+| Setup cost × 2 | $1,394.1K | 94.6% | $823.5K | 99.8% | −41% |
+| No bulk lead time | $653.7K | 99.6% | $550.0K | 99.9% | −16% |
 
-- **The saving holds at 8–22% in every scenario with safety stock.** It grows with load, because a tighter line leaves more room for smart sequencing, and it grows as forecasts get better.
-- **An optimiser still needs a buffer.** Without safety stock, the MILP plans just in time against a forecast, gets caught by forecast errors inside the frozen window, and its edge falls to 6% at a lower fill rate. A deterministic model in a rolling loop needs the same safety stock that MRP uses. That is a point worth making in interviews.
+![Cost by scenario](docs/figures/v2_sensitivity.png)
+
+- **The edge holds everywhere and grows when the plant is tight.** At 85% load MRP's late orders reach $1.8M while
+  the MIP keeps 98.4% fill.
+- **It is smallest without the bulk lead time.** Much of MRP's penalty comes from planning the tanks after the lines
+  across the lead time. That is the coupling a multi-level model exists for.
+- **A better forecast pays more with the MIP.** A perfect forecast cuts its cost 35% but MRP's only 9%, and MRP
+  still pays $164K of late orders: its shortfall is structural.
+- **An optimiser still needs a buffer.** Without safety stock the MIP saves $84K of holding, pays $74K more in late
+  orders and falls to 95.7% fill.
 
 ## 6. Limitations and next steps
 
-- **Normal-style safety stock rule.** The buffer uses a simple $z\sigma$ formula over the frozen weeks. A stochastic or robust lot-sizing model (scenarios of demand) could size it jointly with the plan.
-- **Single line, no sequence.** Changeovers do not depend on the order of products, and there is one machine and no bill of materials. Sequence-dependent setups need a scheduling model (CP-SAT) and are the natural extension.
-- **Solve time at high load.** Above about 80% load, the CLSP with setup times gets much harder. Valid inequalities, relax-and-fix or a commercial solver would be the next step.
-- **Synthetic data.** The data comes from a generator with stated assumptions. A plant would plug in its routings, changeover matrix and demand history from the ERP.
-- **One forecast-error path.** The rolling runs use one seeded error path. More seeds would put error bars on the savings.
+- **Synthetic plant on real demand.** Recipes, routings and costs come from a seeded generator
+  ([data/README.md](data/README.md)); demand is M5 CA sales × 20, so lot sizes are a real trade-off (at the volume
+  of one DC, economic cycles are 6–24 weeks and lot sizing is trivial).
+- **MRP does not expedite.** A human planner would rescue some of its late orders by hand, so its late-order cost is
+  an upper bound on the ERP plan alone.
+- **Gap to the bound.** The best plans are 2–6% above the best proven bound on static windows (target was 2%). The
+  bound is not tight, so the true gap is smaller, but it is not proven.
+- **Safety stock by formula.** $z\sigma$ with independent weekly errors. A stochastic lot-sizing model could size
+  the buffer together with the plan.
+- **No sequencing inside a week.** Changeovers do not depend on the order of recipes; sequence-dependent cleaning
+  (allergens, colours) needs a scheduling layer, for example CP-SAT.
 
 ## 7. How to run
 
 ```bash
-git clone https://github.com/arshdeepdandiala/capacitated-lot-sizing
-cd capacitated-lot-sizing
+git clone https://github.com/arshdeepdandiala/capacitated-lot-sizing && cd capacitated-lot-sizing
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-python -m lot_sizing.data                       # writes the base case (under a second)
-python -m lot_sizing.analysis                   # results/ and docs/figures/ (~20 min, mostly MILP solves)
+pip install -e ".[dev]"                             # plant and demand are committed in data/v2/
+python -m lot_sizing.ml_rolling                     # M4: 51-week run (~25 min on 4 cores)
+python -m lot_sizing.ml_sensitivity                 # M5: scenarios (~30 min on 4 cores)
 ```
 
-`pytest` runs the tests (hand-solved cases, both formulations, baseline, rolling horizon) in about a second.
+`pytest` runs the tests (hand-solved two-level cases, every formulation, MRP, heuristics, the rolling simulator) in
+a few seconds. `python -m lot_sizing.ml_study formulations` and `... heuristics` reproduce M2 and M3. Full write-up
+by milestone: [docs/v2-results.md](docs/v2-results.md); plan and decisions: [docs/v2-plan.md](docs/v2-plan.md).
 
 ## Related projects
 
-Sister repos: [demand-forecast-replenishment](https://github.com/arshdeepdandiala/demand-forecast-replenishment), [inventory-optimization](https://github.com/arshdeepdandiala/inventory-optimization), [supplier-allocation-milp](https://github.com/arshdeepdandiala/supplier-allocation-milp). Portfolio and case studies: [arshdeepsingh.ca](https://arshdeepsingh.ca).
+[demand-forecast-replenishment](https://github.com/arshdeepdandiala/demand-forecast-replenishment) (forecasting
+engine), [inventory-optimization](https://github.com/arshdeepdandiala/inventory-optimization),
+[supplier-allocation-milp](https://github.com/arshdeepdandiala/supplier-allocation-milp). Portfolio and case studies:
+[arshdeepsingh.ca](https://arshdeepsingh.ca).
