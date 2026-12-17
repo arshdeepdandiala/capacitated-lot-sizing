@@ -176,3 +176,13 @@ The engine contract has 51 weekly forecast origins over the M5 hold-out year (20
   backlog and carries any late orders into week 1 as demand that is already due.
 - **(l, S) inequalities are not needed.** The extended form fits easily at this size (about 4,700 variables), so the
   separation loop planned as a fallback is dropped.
+
+## Changes after M3
+
+- **Static comparisons start from 2 weeks of stock at every level.** From the instance's 1-week start, MRP's first
+  lots need bulk that cannot be made in time and its plan collapses. The rolling run (M4) keeps the 1-week start,
+  since each policy then carries its own stock forward.
+- **The baseline has a material check.** Packing that would use bulk not yet made moves to the week the bulk exists,
+  as an ERP component availability check does.
+- **Heuristic target:** within 2% of the best bound was not reached (3.9% on average), but relax-and-fix +
+  fix-and-optimize finds the best plan in 4 of 5 windows. It is the planner used in M4.

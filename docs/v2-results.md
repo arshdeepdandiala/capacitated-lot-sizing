@@ -32,3 +32,39 @@ start weeks. Every order is due on time; overtime is allowed. HiGHS, 60 s per so
 5. **Facility location needs on-time delivery.** With backlog allowed, any week can "serve" a demand and the split no
    longer forces production early: in a test with backlog, its LP bound fell back to the natural one. So formulations
    are compared without backlog, as in the textbook setting.
+
+## M3: MRP baseline and MIP heuristics
+
+`python -m lot_sizing.ml_study heuristics` (about 20 minutes) → `results/v2_heuristics.csv`
+
+The same 5 static windows as M2, now compared with what the ERP does. Every policy gets the same 60 s budget, and
+every plan starts from 2 weeks of stock at every level.
+
+**Why a 2-week start.** The instance file starts with 1 week of stock. With 3–5 week lot cycles that is below a
+plant's normal cycle stock, and MRP cannot recover from it. Its first lots need bulk the tanks cannot make in time, so
+its plan runs up to $47K of overtime and $88K of late orders in a window. That says more about the starting
+state than about MRP, so both policies start from an ordinary state instead. The 51-week rolling run in M4 removes
+the question, because each policy then lives with the stock it built.
+
+| Policy | Mean cost per 12 weeks | vs MRP | Gap to the best MIP bound | Time |
+| --- | ---: | ---: | ---: | ---: |
+| MRP + capacity repair (today) | $98.7K | | 32% | < 1 s |
+| Relax-and-fix | $70.4K | −28% | 4.9% | 23 s |
+| **Relax-and-fix + fix-and-optimize** | **$69.7K** | **−29%** | **3.9%** | 53 s |
+| Full MIP (facility location, 60 s) | $70.5K | −28% | 5.1% | 60 s |
+
+**Findings**
+
+1. **Planning both levels together costs 29% less than MRP** (about $29K per 12 weeks at this plant's volume). MRP
+   uses more setups ($54.7K against $40.6K) and $8K of overtime, because it sizes each level's lots alone and only
+   then finds out the tanks are overloaded. It is also infeasible in one window: it needs 0.8 hours more than the
+   line has, even with overtime.
+2. **The heuristic beats the full MIP in the same time.** Relax-and-fix + fix-and-optimize finds the cheapest plan in
+   4 of 5 windows and is within 0.1% in the fifth. Relax-and-fix alone, in 23 s, is already as good as 60 s of full
+   branch-and-bound.
+3. **The 2% target is missed against the bound, not against the optimum.** The best plans sit 2.0–5.7% above the best
+   proven lower bound (3.9% on average). The bound is not tight, so the true gap is smaller, but it cannot be proven
+   in 60 s. M4 uses relax-and-fix + fix-and-optimize with a 30 s budget per weekly plan, which keeps 51 weeks of
+   re-planning inside the 1-hour limit.
+4. **Where the saving comes from** (per 12 weeks, heuristic against MRP): setups −$14.1K, overtime −$8.0K, holding
+   −$6.8K. Half of it is fewer changeovers (a tank clean costs $669–1,030, a line changeover $188–461).

@@ -1,0 +1,21 @@
+start_week,policy,total,setup,holding,overtime,late,hours_over_capacity,feasible,seconds,mip_bound
+0,MRP + CRP,108143.1,60186.0,36365.1,11592.0,0.0,0.0,True,0.0,
+0,Relax-and-fix,74983.1,46621.0,28362.1,0.0,0.0,0.0,True,23.4,
+0,Relax-and-fix + fix-and-optimize,74479.6,45048.0,29431.6,0.0,0.0,0.0,True,60.2,
+0,Full MIP (facility location),74419.3,43145.0,31274.3,0.0,0.0,0.0,True,60.1,70186.9
+10,MRP + CRP,110266.6,61468.0,36118.9,12679.8,0.0,0.8,False,0.0,
+10,Relax-and-fix,75249.6,47422.0,27827.6,0.0,0.0,0.0,True,24.5,
+10,Relax-and-fix + fix-and-optimize,73715.8,45170.0,28545.8,0.0,0.0,0.0,True,60.2,
+10,Full MIP (facility location),74846.9,42461.0,32385.9,0.0,0.0,0.0,True,60.3,69977.9
+20,MRP + CRP,96490.3,53254.0,33636.3,9600.0,0.0,0.0,True,0.0,
+20,Relax-and-fix,67977.1,41577.0,26391.3,8.7,0.0,0.0,True,24.6,
+20,Relax-and-fix + fix-and-optimize,66956.9,39204.0,27748.5,4.3,0.0,0.0,True,60.2,
+20,Full MIP (facility location),68921.8,39409.0,29512.8,0.0,0.0,0.0,True,60.3,64476.6
+30,MRP + CRP,82383.4,46729.0,35654.4,0.0,0.0,0.0,True,0.0,
+30,Relax-and-fix,65469.5,36999.0,28470.5,0.0,0.0,0.0,True,19.5,
+30,Relax-and-fix + fix-and-optimize,65131.1,36999.0,28132.1,0.0,0.0,0.0,True,44.8,
+30,Full MIP (facility location),66156.4,37047.0,29109.4,0.0,0.0,0.0,True,60.3,63073.0
+39,MRP + CRP,96286.8,52099.0,37787.8,6400.0,0.0,0.0,True,0.0,
+39,Relax-and-fix,68486.3,36427.0,32059.3,0.0,0.0,0.0,True,22.1,
+39,Relax-and-fix + fix-and-optimize,68378.0,36775.0,31603.0,0.0,0.0,0.0,True,37.8,
+39,Full MIP (facility location),68371.4,36658.0,31713.4,0.0,0.0,0.0,True,60.2,67015.8
