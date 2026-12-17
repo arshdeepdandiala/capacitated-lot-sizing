@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lot-sizing"
-version = "1.0.0"
-description = "Capacitated multi-item lot sizing (MILP) with setup times, a planner-style baseline and rolling-horizon re-planning."
+version = "2.0.0"
+description = "Multi-level production planning MIP (making and packing): facility-location reformulation, relax-and-fix + fix-and-optimize, and a 51-week rolling run against MRP on real demand."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Arshdeep Singh" }]
