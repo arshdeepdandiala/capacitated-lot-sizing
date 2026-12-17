@@ -24,6 +24,12 @@ dev = [
     "ruff>=0.6",
     "pre-commit>=3.7",
 ]
+engine = [
+    "inventory-optimization @ git+https://github.com/arshdeepdandiala/inventory-optimization",
+]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lot_sizing"]
