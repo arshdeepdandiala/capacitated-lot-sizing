@@ -64,7 +64,62 @@ the question, because each policy then lives with the stock it built.
    branch-and-bound.
 3. **The 2% target is missed against the bound, not against the optimum.** The best plans sit 2.0–5.7% above the best
    proven lower bound (3.9% on average). The bound is not tight, so the true gap is smaller, but it cannot be proven
-   in 60 s. M4 uses relax-and-fix + fix-and-optimize with a 30 s budget per weekly plan, which keeps 51 weeks of
+   in 60 s. M4 uses relax-and-fix + fix-and-optimize with a 25 s budget per weekly plan, which keeps 51 weeks of
    re-planning inside the 1-hour limit.
 4. **Where the saving comes from** (per 12 weeks, heuristic against MRP): setups −$14.1K, overtime −$8.0K, holding
    −$6.8K. Half of it is fewer changeovers (a tank clean costs $669–1,030, a line changeover $188–461).
+
+## M4: 51 weeks of re-planning on real sales
+
+`python -m lot_sizing.ml_rolling` (about 25 minutes on 4 cores) → `results/v2_rolling.csv`,
+`results/v2_rolling_weeks.csv`, `docs/figures/v2_rolling_frontier.png`
+
+Every week of the M5 hold-out year (51 weeks from 2015-05-25), each policy plans 12 weeks on the forecasting
+engine's forecast made that week, keeps the first F weeks of last week's plan, and runs the current week against
+**actual** sales. Production is cut to the hours and bulk that exist; what cannot ship is late and is due at once in
+the next plan. Both policies hold the same safety stock, $z = 1.65$ times the forecast error over the weeks a plan
+cannot react to (F frozen weeks, the current week, and the 1-week bulk lead time). The MIP gets 25 s per week.
+
+| Frozen weeks F | MRP + CRP cost | MRP fill | MIP cost | MIP fill | MIP vs MRP | Near-term changes MRP → MIP |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | $904.0K | 96.4% | **$522.2K** | **99.9%** | **−42%** | 23.7% → 23.4% |
+| 1 | $738.3K | 98.1% | $545.4K | 99.5% | −26% | 18.4% → 17.3% |
+| 2 | $849.7K | 96.7% | $605.5K | 99.0% | −29% | 12.9% → 11.4% |
+| 4 | $960.8K | 94.8% | $643.5K | 98.5% | −33% | 0% → 0% |
+
+Near-term changes: share of setups in the next 4 weeks that differ from last week's plan (P&W's "nervousness").
+
+![Cost against schedule changes, by frozen weeks](figures/v2_rolling_frontier.png)
+
+**Where the saving comes from** (F = 1, MRP's best setting, against the MIP at the same F):
+
+| Cost over 51 weeks | MRP + CRP | MIP | Difference |
+| --- | ---: | ---: | ---: |
+| Setups | $273.0K | $314.5K | +$41.5K |
+| Holding | $270.4K | $209.4K | −$60.9K |
+| Overtime | $116.0K | $14.0K | −$102.0K |
+| Late orders | $79.0K | $7.5K | −$71.5K |
+| **Total** | **$738.3K** | **$545.4K** | **−$192.9K** |
+
+**Findings**
+
+1. **Out of sample, on real sales, the MIP plan costs 26–42% less than MRP at every frozen window, at a higher
+   fill rate** (98.5–99.9% against 94.8–98.1%). The best setting of each is −29%: $522K (MIP, F = 0) against $738K
+   (MRP, F = 1), or about $216K a year at this plant's volume. The MIP is cheaper in 40 of 51 weeks at F = 1.
+2. **The MIP buys more changeovers to avoid overtime and late orders.** It spends $41K more on setups and saves
+   $102K of overtime and $72K of late-order cost. MRP sizes lots level by level and only then meets the tanks'
+   limits; the MIP sizes them knowing what the tanks and lines can do that week.
+3. **MRP needs a frozen week; the MIP does not.** At F = 0, 8% of the packing MRP plans for the current week has no
+   bulk (last week's tank plan was made for a different packing plan) and the material check pushes it a week late.
+   Freezing one week keeps the bulk and the packing consistent, which is why MRP is best at F = 1. The MIP plans
+   both levels together, so its cheapest setting is F = 0.
+4. **Calm costs money, for both.** Going from F = 0 to F = 4 removes all near-term changes and costs the MIP 23%
+   ($522K → $644K). Its plans are as calm as MRP's at every F (within 1.5 points), so the saving does not come
+   from a more nervous schedule.
+5. **The run is robust.** In 204 MIP plans (51 weeks × 4 windows) relax-and-fix + fix-and-optimize found an on-time
+   plan in all but one, which fell back to the natural model with backlog. No executed week needed more hours than
+   the plant has. A plan took 18–25 s, so each 51-week run took 15–21 minutes.
+
+**Caveats.** MRP here does not expedite: a human planner would rescue some of its late orders by hand, so its
+late-order cost is an upper bound on what the ERP plan alone costs. The forecast is the engine's flat
+exponential-smoothing level; M5 tests a perfect forecast and other settings.

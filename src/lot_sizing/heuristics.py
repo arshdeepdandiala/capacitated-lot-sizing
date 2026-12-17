@@ -39,6 +39,7 @@ def _solve(model: pyo.ConcreteModel, time_limit: float, mip_gap: float = 1e-3):
     solver.config.time_limit = max(time_limit, 1.0)
     solver.config.mip_gap = mip_gap
     solver.config.load_solution = False
+    solver.highs_options = dict(ml.HIGHS_OPTIONS)
     res = solver.solve(model)
     best = res.best_feasible_objective
     if best is None or best != best:

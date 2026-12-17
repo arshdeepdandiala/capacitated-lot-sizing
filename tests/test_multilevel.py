@@ -85,3 +85,36 @@ def test_net_echelon_demand_uses_starting_stock_first() -> None:
     # A: 5 on hand covers half of week 1. B (echelon): 8 kg + the 5 A already packed = 13.
     np.testing.assert_allclose(nd[0], [0, 5, 10])
     np.testing.assert_allclose(nd[1], [0, 0, 7])
+
+
+def test_surplus_sku_stock_does_not_cover_its_recipe() -> None:
+    # Two SKUs share recipe C. A holds far more than it will sell; B has none. A's surplus
+    # cannot become bulk for B, so C's net demand is B's full need and B can still be planned.
+    plant = Plant(
+        items=["A", "B", "C"],
+        is_sku=np.array([True, True, False]),
+        resource=np.array([0, 0, 1]),
+        resources=["LINE", "TANK"],
+        lead_time=np.array([0, 0, 1]),
+        bom_parent=np.array([0, 1]),
+        bom_child=np.array([2, 2]),
+        bom_qty=np.array([1.0, 1.0]),
+        process_time=np.ones(3),
+        setup_time=np.zeros(3),
+        setup_cost=np.array([10.0, 10.0, 10.0]),
+        holding_cost=np.ones(3),
+        backlog_cost=np.array([50.0, 50.0, 0.0]),
+        capacity=np.array([100.0, 100.0]),
+        max_overtime=np.zeros(2),
+        overtime_cost=np.ones(2),
+        initial_inventory=np.array([500.0, 0.0, 0.0]),
+        mean_demand=np.array([5.0, 5.0, 0.0]),
+        volume_scale=1.0,
+    )
+    demand = np.array([[5.0, 5.0, 5.0], [0.0, 5.0, 5.0], [0.0, 0.0, 0.0]])
+    # Only A's 15 units of horizon demand count toward C's echelon stock (not 500). Netting
+    # them against C's earliest weeks gives [0, 0, 10]: cumulatively never more than B truly
+    # needs ([0, 5, 10]), so the split stays valid. Before the cap it was [0, 0, 0].
+    np.testing.assert_allclose(ml.net_echelon_demand(plant, demand)[2], [0, 0, 10])
+    model = ml.build_model(plant, demand, "fl", backlog=False)
+    assert ml.solve(model, plant, demand).plan.feasible
