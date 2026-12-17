@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -93,3 +95,19 @@ def test_forecast_tables_match_the_file() -> None:
     row = fc.iloc[0]
     i = plant.items.index(row["item"])
     assert mean[0, i, int(row["h"]) - 1] == pytest.approx(plant.volume_scale * row["mean"])
+
+
+def test_execute_without_lead_time_packs_bulk_made_the_same_week() -> None:
+    plant = replace(two_level(), lead_time=np.array([0, 0]))
+    x, nxt, late, week = roll.execute(
+        plant, np.zeros(2), np.zeros(2), np.array([10.0, 12.0]), np.array([10.0, 0.0])
+    )
+    np.testing.assert_allclose(x, [10.0, 12.0])
+    assert week.cut_bulk == pytest.approx(0.0)
+    np.testing.assert_allclose(nxt, [0.0, 2.0])  # 12 kg made, 10 packed, 2 left
+    assert week.shipped_on_time == pytest.approx(10.0)
+
+
+def test_safety_stock_exposure_shrinks_without_lead_time() -> None:
+    std = np.array([[3.0, 4.0, 12.0]])
+    assert roll.safety_stock(std, 0, z=1.0, lead=0)[0] == pytest.approx(3.0)

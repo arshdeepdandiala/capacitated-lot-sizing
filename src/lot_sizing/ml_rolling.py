@@ -64,14 +64,14 @@ def forecast_tables(plant: bom.Plant, fc: pd.DataFrame) -> tuple[np.ndarray, np.
     return mean, std
 
 
-def safety_stock(std: np.ndarray, frozen: int, z: float = SAFETY_Z) -> np.ndarray:
+def safety_stock(std: np.ndarray, frozen: int, z: float = SAFETY_Z, lead: int = 1) -> np.ndarray:
     """Buffer per item against forecast error over the weeks a plan cannot react to.
 
     A demand surprise in week k can only be refilled by bulk made in the first free week and
-    packed a week later, so the exposure is the frozen weeks, the current week and the bulk
-    lead time: F + 2 weeks, errors taken as independent. ``std`` is (items, horizon).
+    packed ``lead`` weeks later, so the exposure is the frozen weeks, the current week and the
+    bulk lead time: F + 1 + lead weeks, errors taken as independent. ``std`` is (items, horizon).
     """
-    weeks = min(frozen + 2, std.shape[1])
+    weeks = min(frozen + 1 + lead, std.shape[1])
     return z * np.sqrt((std[:, :weeks] ** 2).sum(axis=1))
 
 
@@ -128,6 +128,8 @@ def on_time_feasible(plant: bom.Plant, external: np.ndarray) -> np.ndarray:
     need = np.maximum(ext[:, 0] - plant.initial_inventory, 0.0) * plant.is_sku
     pack = need.copy()
     for r in plant.recipes:
+        if plant.lead_time[r] == 0:
+            continue  # bulk can still be made this week
         children = plant.bom_parent[plant.bom_child == r]
         qty = plant.bom_qty[plant.bom_child == r]
         bulk = float((qty * pack[children]).sum())
@@ -157,11 +159,13 @@ def mrp_planner(plant: bom.Plant, external: np.ndarray) -> np.ndarray:
 
 @dataclass
 class MipPlanner:
-    """Relax-and-fix + fix-and-optimize on the facility-location model, natural with backlog
-    as the fallback when no on-time plan exists."""
+    """Relax-and-fix + fix-and-optimize on the facility-location model. When no on-time plan
+    exists, the natural model with backlog; if that finds no plan in the budget either (a very
+    tight week), the MRP plan. Both fallbacks are counted."""
 
     budget: float = 25.0
     fallbacks: int = 0
+    mrp_fallbacks: int = 0
 
     def __call__(self, plant: bom.Plant, external: np.ndarray) -> np.ndarray:
         ext = on_time_feasible(plant, external)
@@ -169,8 +173,12 @@ class MipPlanner:
             return heur.relax_fix_optimize(plant, ext, budget=self.budget).plan.production
         except RuntimeError:
             self.fallbacks += 1
-            model = ml.build_model(plant, external, "natural", backlog=True)
+        model = ml.build_model(plant, external, "natural", backlog=True)
+        try:
             return ml.solve(model, plant, external, time_limit=self.budget).plan.production
+        except RuntimeError:
+            self.mrp_fallbacks += 1
+            return mrp_planner(plant, external)
 
 
 # ---------------------------------------------------------------- execution
@@ -193,7 +201,7 @@ def execute(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, Week]:
     """Run one week: returns (executed production, stock next week, backlog, costs).
 
-    Recipes have a 1-week lead time: bulk made this week is on hand next week.
+    Recipes have a lead time of 0 or 1 week: with 1, bulk made this week is on hand next week.
     """
     x = np.where(plan > TOL, plan, 0.0)
     cut_hours = 0.0
@@ -208,19 +216,21 @@ def execute(
             cut_hours += load - room
             load = room
         hours[k] = load
+    sku = plant.is_sku
+    made_now = np.where(~sku & (plant.lead_time == 0), x, 0.0)  # bulk usable the same week
+    bulk = stock + made_now
     cut_bulk = 0.0
     for r in plant.recipes:
         edge = plant.bom_child == r
         children, qty = plant.bom_parent[edge], plant.bom_qty[edge]
         need = float((qty * x[children]).sum())
-        if need > stock[r] + TOL:
-            x[children] *= stock[r] / need
-            cut_bulk += need - stock[r]
+        if need > bulk[r] + TOL:
+            x[children] *= bulk[r] / need
+            cut_bulk += need - bulk[r]
     draw = np.zeros(plant.n_items)
     for parent, child, qty in zip(plant.bom_parent, plant.bom_child, plant.bom_qty, strict=True):
         draw[child] += qty * x[parent]
-    sku = plant.is_sku
-    available = np.where(sku, stock + x, stock - draw)
+    available = np.where(sku, stock + x, bulk - draw)
     to_backlog = np.minimum(np.where(sku, available, 0.0), backlog)
     available -= to_backlog
     ship = np.minimum(np.where(sku, available, 0.0), demand)
@@ -238,7 +248,7 @@ def execute(
         cut_hours=cut_hours,
         cut_bulk=cut_bulk,
     )
-    nxt = np.where(sku, end, end + x)  # bulk made this week arrives next week
+    nxt = np.where(sku, end, end + x - made_now)  # 1-week bulk made this week arrives next week
     return x, np.maximum(nxt, 0.0), new_backlog, week
 
 
@@ -250,7 +260,8 @@ class RollingRun:
     weeks: pd.DataFrame  # one row per executed week
     nervousness: float  # share of setup decisions changed between consecutive plans
     near_nervousness: float  # the same, for the next NEAR_WEEKS weeks
-    fallbacks: int
+    fallbacks: int  # weeks with no on-time plan (natural model with backlog used)
+    mrp_fallbacks: int  # of those, weeks where that found no plan either (MRP plan used)
     seconds: float
 
     def summary(self) -> dict:
@@ -267,6 +278,7 @@ class RollingRun:
             "cut_hours": round(float(w["cut_hours"].sum()), 1),
             "cut_bulk": round(float(w["cut_bulk"].sum()), 1),
             "fallbacks": self.fallbacks,
+            "mrp_fallbacks": self.mrp_fallbacks,
             "seconds": round(self.seconds, 1),
         }
 
@@ -284,18 +296,20 @@ def simulate(
 ) -> RollingRun:
     """Re-plan each week on ``mean`` (origins, items, horizon) and execute on ``actual``
     (items, weeks). The plant starts with its own starting stock plus its safety stock."""
-    if np.any(plant.lead_time[plant.recipes] != 1) or np.any(plant.lead_time[plant.skus] != 0):
-        raise ValueError("execute() assumes a 1-week bulk lead time and none for packing")
+    leads = plant.lead_time[plant.recipes]
+    if np.any(leads > 1) or np.any(plant.lead_time[plant.skus] != 0):
+        raise ValueError("execute() handles bulk lead times of 0 or 1 week and none for packing")
+    lead = int(leads.max())
     weeks = weeks or actual.shape[1]
     horizon = mean.shape[2]
     t0 = time.perf_counter()
-    stock = plant.initial_inventory + safety_stock(std[0], frozen, safety_z)
+    stock = plant.initial_inventory + safety_stock(std[0], frozen, safety_z, lead)
     backlog = np.zeros(plant.n_items)
     previous: np.ndarray | None = None
     rows = []
     changes = decisions = near_changes = near_decisions = 0
     for k in range(weeks):
-        buffer = safety_stock(std[k], frozen, safety_z)
+        buffer = safety_stock(std[k], frozen, safety_z, lead)
         external, initial = planning_demand(plant, mean[k], backlog, stock, buffer)
         here = plant.with_initial(initial)
         fixed = (
@@ -323,6 +337,7 @@ def simulate(
         nervousness=changes / max(decisions, 1),
         near_nervousness=near_changes / max(near_decisions, 1),
         fallbacks=getattr(planner, "fallbacks", 0),
+        mrp_fallbacks=getattr(planner, "mrp_fallbacks", 0),
         seconds=time.perf_counter() - t0,
     )
 

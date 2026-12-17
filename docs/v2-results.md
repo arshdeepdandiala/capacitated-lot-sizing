@@ -123,3 +123,40 @@ Near-term changes: share of setups in the next 4 weeks that differ from last wee
 **Caveats.** MRP here does not expedite: a human planner would rescue some of its late orders by hand, so its
 late-order cost is an upper bound on what the ERP plan alone costs. The forecast is the engine's flat
 exponential-smoothing level; M5 tests a perfect forecast and other settings.
+
+## M5: sensitivity
+
+`python -m lot_sizing.ml_sensitivity` (about 30 minutes on 4 cores) → `results/v2_sensitivity.csv`,
+`docs/figures/v2_sensitivity.png`
+
+Each scenario changes one thing against the M4 base case and re-runs all 51 weeks for both policies with 1 frozen
+week (MRP's best setting in M4; the MIP's cost there is within 5% of its best).
+
+| Scenario | MRP + CRP | MRP fill | MIP | MIP fill | MIP vs MRP |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Base (M4, F = 1) | $738.3K | 98.1% | $545.4K | 99.5% | −26% |
+| Perfect forecast, no safety stock | $672.8K | 96.8% | $351.9K | 100.0% | −48% |
+| Engine forecast, no safety stock | $795.0K | 94.3% | $556.9K | 95.7% | −30% |
+| Load 85% (demand × 85/70) | $2,563.0K | 91.6% | $750.6K | 98.4% | −71% |
+| Setup cost × 2 | $1,394.1K | 94.6% | $823.5K | 99.8% | −41% |
+| No bulk lead time | $653.7K | 99.6% | $550.0K | 99.9% | −16% |
+
+![Cost by scenario](figures/v2_sensitivity.png)
+
+**Findings**
+
+1. **The MIP's edge survives every scenario: 16–71% cheaper, at a higher fill rate in all six.**
+2. **It grows when the plant is tight.** At 85% load MRP's level-by-level plan cannot keep up: late orders cost
+   $1.80M and fill falls to 91.6%. The MIP keeps 98.4% fill for $751K. It found no on-time plan in 11 of the 51
+   weeks (the natural model with backlog planned those) and no plan at all in the time limit once (the MRP plan was
+   used that week).
+3. **It shrinks most without the bulk lead time (−16%).** MRP's late orders nearly vanish ($79K → $9K, fill 99.6%):
+   much of MRP's penalty comes from planning the tanks after the lines across a one-week lead time, as M4 found. The
+   MIP's cost hardly moves ($545K → $550K, within the heuristic's noise).
+4. **A better forecast is worth more to the MIP.** With perfect knowledge of the next 12 weeks the MIP's cost falls
+   35% ($545K → $352K); MRP's falls 9%. Even then MRP is 96.8% on time and pays $164K of late orders, so its
+   shortfall is structural, not a forecasting problem.
+5. **The safety stock earns its keep.** Without it the MIP saves $84K of holding but pays $74K more in late orders
+   and drops to 95.7% fill. Keep it: a deterministic plan in a rolling loop needs a buffer, as v1 found.
+6. **Dearer changeovers favour the MIP (−41%).** It answers by making longer runs (setups ×1.7 in $ for ×2 in price)
+   and still ships 99.8% on time; MRP's cost nearly doubles, mostly in late orders ($496K).
