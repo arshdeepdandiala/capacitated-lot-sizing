@@ -1,0 +1,5 @@
+resource,items,load_mean,load_peak_week,setup_hours_all_once
+PACK1,15,0.662,0.803,29.0
+PACK2,15,0.714,0.939,28.5
+MIX1,4,0.717,0.912,18.5
+MIX2,4,0.678,0.859,16.5

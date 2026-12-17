@@ -1,0 +1,5 @@
+resource,capacity,max_overtime,overtime_cost,volume_scale
+PACK1,80.0,16.0,150.0,20.0
+PACK2,80.0,16.0,150.0,20.0
+MIX1,80.0,16.0,200.0,20.0
+MIX2,80.0,16.0,200.0,20.0
