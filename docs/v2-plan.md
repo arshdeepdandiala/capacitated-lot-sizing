@@ -199,3 +199,11 @@ The engine contract has 51 weekly forecast origins over the M5 hold-out year (20
 - **Usable echelon stock.** A SKU holding more than its whole horizon demand made its recipe's net echelon demand
   too small, and the model infeasible. Only the part of a SKU's stock it will sell in the horizon now counts toward
   its recipe. The static studies never hit this (SKU stock was at most 62% of 12-week demand), so M2 and M3 stand.
+
+## Changes after M5
+
+- **Sensitivity runs at 1 frozen week**, MRP's best setting, so the baseline is shown at its best.
+- **A second fallback for very tight weeks.** At 85% load the natural model with backlog once found no plan inside
+  the 25 s budget, so the MIP planner now uses the MRP plan for such a week and counts it.
+- **Lead time 0 or 1.** The rolling run now also handles bulk that can be packed the week it is made; safety stock
+  covers F + 1 + lead weeks.

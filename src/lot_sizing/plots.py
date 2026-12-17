@@ -132,3 +132,37 @@ def plot_breakdown(df: pd.DataFrame, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+def plot_scenarios(df: pd.DataFrame, path: Path) -> None:
+    """Cost per scenario, MRP and MIP side by side (horizontal bars), saving labelled."""
+    scenarios = list(dict.fromkeys(df["scenario"]))
+    policies = ["MRP + CRP", "MIP (R&F + F&O)"]
+    fig, ax = plt.subplots(figsize=(7, 4.0), dpi=150)
+    height = 0.36
+    for n, policy in enumerate(policies):
+        part = df[df["policy"] == policy].set_index("scenario").loc[scenarios]
+        rows = [i + (n - 0.5) * (height + 0.04) for i in range(len(scenarios))]
+        ax.barh(rows, part["total"] / 1000, height=height, color=COLORS[policy], label=policy)
+        for r, v in zip(rows, part["total"] / 1000, strict=True):
+            ax.annotate(
+                f"${v:,.0f}K",
+                (v, r),
+                xytext=(4, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=8,
+                color=MUTED,
+            )
+    saving = df.drop_duplicates("scenario").set_index("scenario").loc[scenarios, "mip_saving"]
+    labels = [f"{s}\nMIP −{v:.0%}" for s, v in saving.items()]
+    ax.set_yticks(range(len(scenarios)), labels, fontsize=9, color=INK)
+    ax.invert_yaxis()
+    ax.set_xlabel("Cost over 51 weeks ($K), 1 frozen week", color=MUTED, fontsize=9)
+    ax.legend(ncols=2, frameon=False, fontsize=8, loc="lower left", bbox_to_anchor=(0, 1.0))
+    _style(ax)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", color=GRID, linewidth=0.8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
