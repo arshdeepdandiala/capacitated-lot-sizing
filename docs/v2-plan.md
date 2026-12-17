@@ -168,3 +168,11 @@ The engine contract has 51 weekly forecast origins over the M5 hold-out year (20
 - Krarup, J. and Bilde, O. (1977). Plant location, set covering and economic lot size: an O(mn) algorithm for
   structured problems.
 - Vandeput, N. *Inventory Optimization: Models and Simulations*, via `iopt`, for the safety stock.
+
+## Changes after M2
+
+- **Facility location is the default formulation, and it requires on-time delivery.** With backlog, the
+  facility-location split stops binding (its LP bound fell to the natural one). The rolling run (M4) plans without
+  backlog and carries any late orders into week 1 as demand that is already due.
+- **(l, S) inequalities are not needed.** The extended form fits easily at this size (about 4,700 variables), so the
+  separation loop planned as a fallback is dropped.
