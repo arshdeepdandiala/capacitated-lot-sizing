@@ -10,7 +10,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-COLORS = {"Planner (POQ + repair)": "#8a8f98", "MILP": "#2a6fdb"}
+COLORS = {
+    "Planner (POQ + repair)": "#8a8f98",
+    "MILP": "#2a6fdb",
+    "MRP + CRP": "#8a8f98",  # v2 names: same colours for "today" and "the model"
+    "MIP (R&F + F&O)": "#2a6fdb",
+}
 INK, MUTED, GRID = "#1f2328", "#59636e", "#e6e8eb"
 
 
@@ -24,7 +29,12 @@ def _style(ax) -> None:
     ax.set_axisbelow(True)
 
 
-def plot_frontier(df: pd.DataFrame, path: Path) -> None:
+def plot_frontier(
+    df: pd.DataFrame,
+    path: Path,
+    title: str = "The MILP plan is cheaper and calmer at every frozen window (F weeks)",
+    ylabel: str = "Cost over 52 weeks ($K)",
+) -> None:
     """Cost against plan nervousness, one line per policy, points labelled by frozen weeks."""
     fig, ax = plt.subplots(figsize=(7, 4.2), dpi=150)
     for policy, part in df.groupby("policy", sort=False):
@@ -63,9 +73,9 @@ def plot_frontier(df: pd.DataFrame, path: Path) -> None:
         color=MUTED,
         fontsize=9,
     )
-    ax.set_ylabel("Cost over 52 weeks ($K)", color=MUTED, fontsize=9)
+    ax.set_ylabel(ylabel, color=MUTED, fontsize=9)
     ax.set_title(
-        "The MILP plan is cheaper and calmer at every frozen window (F weeks)",
+        title,
         loc="left",
         fontsize=10,
         color=INK,

@@ -32,6 +32,7 @@ from lot_sizing.bom import Plant
 
 Formulation = Literal["natural", "echelon", "fl"]
 FORMULATIONS: tuple[Formulation, ...] = ("natural", "echelon", "fl")
+HIGHS_OPTIONS: dict = {}  # extra HiGHS options for every solve, e.g. {"threads": 1}
 
 
 def echelon_demand(plant: Plant, external: np.ndarray) -> np.ndarray:
@@ -51,10 +52,27 @@ def echelon_initial(plant: Plant) -> np.ndarray:
     return e0
 
 
+def usable_echelon_initial(plant: Plant, external: np.ndarray) -> np.ndarray:
+    """Echelon starting stock that can actually serve demand in the horizon.
+
+    A successor's stock beyond its own echelon demand over the horizon cannot be turned back
+    into bulk for other SKUs, so it does not count for the item below. (Without this cap, a
+    SKU holding months of stock would cut its recipe's net demand and make the big-M and the
+    facility-location split too tight: valid plans would be cut off.)
+    """
+    total = echelon_demand(plant, external).sum(axis=1)
+    usable = np.minimum(plant.initial_inventory.astype(float), total)
+    e0 = plant.initial_inventory.astype(float).copy()
+    for parent, child, qty in zip(plant.bom_parent, plant.bom_child, plant.bom_qty, strict=True):
+        e0[child] += qty * usable[parent]
+    return e0
+
+
 def net_echelon_demand(plant: Plant, external: np.ndarray) -> np.ndarray:
-    """Echelon demand left after echelon starting stock is used up first (earliest weeks)."""
+    """Echelon demand left after usable echelon starting stock is used up first (earliest
+    weeks)."""
     d = echelon_demand(plant, external).copy()
-    left = echelon_initial(plant)
+    left = usable_echelon_initial(plant, external)
     for i in range(plant.n_items):
         for t in range(d.shape[1]):
             used = min(left[i], d[i, t])
@@ -327,6 +345,7 @@ def solve(
     solver.config.time_limit = time_limit
     solver.config.mip_gap = mip_gap
     solver.config.load_solution = False
+    solver.highs_options = dict(HIGHS_OPTIONS)
     start = time.perf_counter()
     res = solver.solve(model)
     seconds = time.perf_counter() - start

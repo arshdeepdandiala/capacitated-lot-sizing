@@ -186,3 +186,16 @@ The engine contract has 51 weekly forecast origins over the M5 hold-out year (20
   as an ERP component availability check does.
 - **Heuristic target:** within 2% of the best bound was not reached (3.9% on average), but relax-and-fix +
   fix-and-optimize finds the best plan in 4 of 5 windows. It is the planner used in M4.
+
+## Changes after M4
+
+- **Both policies start from the instance's 1-week stock plus their safety stock**, so neither starts the year
+  below its own buffer. Safety stock is held back from planning; a SKU below it gets the refill as demand one week
+  out (the refill needs bulk, which takes a week).
+- **Frozen weeks are projected, not fixed in the model.** The state at the end of the frozen weeks is computed and
+  only the free weeks are planned (12 − F of them). This treats MRP and the MIP the same way and keeps the
+  heuristics unchanged.
+- **The MIP budget is 25 s per week** (not 30 s), so four frozen-window runs fit in one 25-minute parallel run.
+- **Usable echelon stock.** A SKU holding more than its whole horizon demand made its recipe's net echelon demand
+  too small, and the model infeasible. Only the part of a SKU's stock it will sell in the horizon now counts toward
+  its recipe. The static studies never hit this (SKU stock was at most 62% of 12-week demand), so M2 and M3 stand.
