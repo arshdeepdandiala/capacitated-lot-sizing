@@ -8,7 +8,7 @@ backlog, overtime and bulk shortages from the production plan alone.
 `python -m lot_sizing.ml_study` (about 15 minutes) → `results/v2_formulations.csv`
 
 Static 12-week plans for the whole plant (30 SKUs, 8 recipes, 2 lines, 2 tanks) on actual hold-out sales, from 5
-start weeks. Every order is due on time; overtime is allowed. HiGHS, 60 s per solve, one thread budget each.
+start weeks. Every order is due on time; overtime is allowed. HiGHS, 60 s per solve.
 
 | Formulation | Size (vars / rows) | LP bound as % of best plan | Gap after 60 s | Best plan found (mean) |
 | --- | ---: | ---: | ---: | ---: |
