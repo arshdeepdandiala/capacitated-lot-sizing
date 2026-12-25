@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lot-sizing"
-version = "2.0.0"
-description = "Multi-level production planning MIP (making and packing): facility-location reformulation, relax-and-fix + fix-and-optimize, and a 51-week rolling run against MRP on real demand."
+version = "2.1.0"
+description = "Multi-level production planning MIP (making and packing): facility-location reformulation, relax-and-fix + fix-and-optimize, a 51-week rolling run against MRP on real demand, and a C++20 tabu-search / annealing engine."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Arshdeep Singh" }]
@@ -37,6 +37,7 @@ packages = ["src/lot_sizing"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["cpp/build*"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "N", "SIM"]

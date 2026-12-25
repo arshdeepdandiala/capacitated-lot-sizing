@@ -98,6 +98,9 @@ setup, so its bound is weak. Two steps from P&W fix that:
   forecast error over the $F + 2$ weeks a plan cannot react to (frozen weeks, this week, the bulk lead time). The MIP
   gets 25 s a week. Demand that no plan could meet on time is moved a week first; if no on-time plan exists, the
   natural model with backlog plans that week.
+- **C++ engine (v2.1).** A C++20 metaheuristic over setup patterns ([`cpp/`](cpp)): a zero-inventory decoder,
+  flip and shift moves priced in O(T) by delta evaluation, and tabu search or simulated annealing. It is
+  benchmarked against the Python heuristics on the same windows and costed by the same evaluator (§4).
 - **One evaluator.** Every plan is costed from its production quantities alone (`multilevel.evaluate` for static
   plans, `ml_rolling.execute` for executed weeks), so all comparisons are like for like.
 
@@ -125,6 +128,32 @@ about 20 such DCs (`results/v2_rolling.csv`).
 - **Calm costs money for both.** Freezing 4 weeks removes all near-term changes and costs the MIP 23%. Its schedule
   is as calm as MRP's at every window (within 1.5 points), so the saving does not come from a more nervous plan.
 - **Fast enough.** 203 of 204 weekly MIP plans were on time in 18–25 s; one week needed the backlog fallback.
+
+### C++ engine against the MIP heuristics
+
+Same 5 static windows as M3, every order on time, mean over windows and seeds (`results/cpp_summary.csv`).
+
+| Method | Time per plan | Mean cost | Above best known plan |
+| --- | ---: | ---: | ---: |
+| MRP + CRP | < 1 s | $98.7K | 42.1% |
+| R&F + F&O (Python + HiGHS) | 53 s | $69.7K | 0.6% |
+| Full MIP (HiGHS) | 60 s | $70.5K | 1.8% |
+| Simulated annealing (C++) | 1 s | $70.6K | 1.8% |
+| Tabu search (C++) | 10 s | $70.2K | 1.2% |
+| Tabu search (C++) | 60 s | $69.9K | 0.9% |
+
+![Gap against time](docs/figures/cpp_benchmark.png)
+
+- **Within 1.6% of the weekly planner in 1 s, about 50× faster.** From 10 s on, both engines beat the full MIP
+  given 60 s.
+- **The MIP heuristic stays ahead on final cost.** After 60 s the engines are 0.3% above it on average, beating it
+  in a third of runs. A 600 s MIP found the best plan in every window. On a plant this size a strong MIP model is
+  hard to beat; the engines' case is speed.
+- **Fast by design.** Pricing a move by delta evaluation is 11–17× faster than re-costing the plan (about 200 ns),
+  with no heap allocation in the loop. A profiling pass cut instructions per tabu step by 14%.
+
+Write-up, profile and the questions to prepare for: [docs/cpp-results.md](docs/cpp-results.md); design:
+[docs/cpp-plan.md](docs/cpp-plan.md).
 
 ## 5. Sensitivity and scenario analysis
 
@@ -172,6 +201,14 @@ python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\act
 pip install -e ".[dev]"                             # plant and demand are committed in data/v2/
 python -m lot_sizing.ml_rolling                     # M4: 51-week run (~25 min on 4 cores)
 python -m lot_sizing.ml_sensitivity                 # M5: scenarios (~30 min on 4 cores)
+```
+
+The C++ engine (CMake 3.25+, Ninja and a C++20 compiler; on a Mac: Xcode command line tools and `brew install cmake ninja`):
+
+```bash
+cmake -S cpp --preset release && cmake --build cpp/build && ctest --test-dir cpp/build
+cpp/build/lsengine --instance cpp/instances/w00.json --method tabu --seconds 10 --out plan.csv
+python -m lot_sizing.cpp_bridge benchmark && python -m lot_sizing.cpp_bridge summary   # ~1 h on 4 cores
 ```
 
 `pytest` runs the tests (hand-solved two-level cases, every formulation, MRP, heuristics, the rolling simulator) in

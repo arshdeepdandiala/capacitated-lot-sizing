@@ -14,3 +14,6 @@ data/processed/
 .DS_Store
 data/raw/*
 !data/raw/.gitkeep
+
+# C++ engine builds
+cpp/build*/
