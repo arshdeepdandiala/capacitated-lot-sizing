@@ -25,3 +25,69 @@ jobs:
           ruff format --check .
       - name: Test
         run: pytest
+
+  cpp:
+    name: C++ engine / ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc, ASan + UBSan
+            os: ubuntu-24.04
+            cxx: g++
+            preset: dev
+          - name: clang, ASan + UBSan
+            os: ubuntu-24.04
+            cxx: clang++
+            preset: dev
+          - name: macOS, Apple Clang
+            os: macos-latest
+            cxx: clang++
+            preset: release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ninja
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y ninja-build; else brew install ninja; fi
+      - name: Configure
+        run: CXX=${{ matrix.cxx }} cmake --preset ${{ matrix.preset }}
+        working-directory: cpp
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+        working-directory: cpp
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+        working-directory: cpp
+      - name: CLI smoke test
+        run: |
+          bin=$([ "${{ matrix.preset }}" = dev ] && echo build-dev || echo build)/lsengine
+          ./$bin --instance instances/w00.json --method tabu --seconds 1 --out /tmp/plan.csv
+          ./$bin --instance instances/w00.json --method anneal --seconds 1
+        working-directory: cpp
+
+  cpp-bridge:
+    name: C++ engine costed by Python
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build the engine
+        run: |
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          cmake --preset release -DLSE_BUILD_TESTS=OFF && cmake --build --preset release
+        working-directory: cpp
+      - name: Round trip (engine plan re-costed by multilevel.evaluate)
+        run: |
+          pip install -e ".[dev]"
+          pytest tests/test_cpp_bridge.py
+
+  cpp-format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: clang-format
+        run: clang-format --dry-run --Werror cpp/include/lsengine/*.hpp cpp/src/*.cpp cpp/apps/*.cpp cpp/tests/*.cpp cpp/tests/*.hpp cpp/bench/*.cpp
