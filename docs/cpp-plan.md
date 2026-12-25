@@ -1,6 +1,7 @@
 # C++ plan: a tabu-search engine for the multi-level plant
 
-Status: proposal for review. Nothing in `src/` changes in this PR.
+Status: built. This was the design before any code was written; it is kept as written so the reasoning can be
+read in order. Section 9 lists where the build departed from it, and why. Results: [cpp-results.md](cpp-results.md).
 
 v2 plans the making-and-packing plant with a MIP. Relax-and-fix plus fix-and-optimize (R&F + F&O) is the weekly
 planner: 60 s per 12-week plan, 29% cheaper than MRP. Every plan runs HiGHS dozens of times. This extension asks:
@@ -159,14 +160,14 @@ src/lot_sizing/cpp_bridge.py   export a window to JSON, run the binary, read x, 
 
 | Milestone | Delivers | Done when |
 | --- | --- | --- |
-| **C0 plan** (this PR) | This document | Reviewed and merged |
-| **C1 skeleton** | CMake project, instance JSON reader, full evaluator, `cpp_bridge.export`, CI on Linux + macOS | C++ cost equals Python's to 1e-6 on 5 windows; ASan/UBSan clean |
+| **C0 plan** | This document | Written before any code |
+| **C1 skeleton** | CMake project, instance JSON reader, full evaluator, `cpp_bridge.export`, CI on Linux + macOS | C++ cost equals Python's to 1e-6 on golden plans; ASan/UBSan clean |
 | **C2 decoder + delta** | Zero-inventory decoder, flip and shift moves with delta evaluation, Google Benchmark | Randomised delta == full test passes; speed-up and decoder gap measured |
-| **C3 tabu** | Tabu search, CLI, benchmark script and `results/cpp_benchmark.csv` | Section 4 table filled for tabu and tabu + polish |
-| **C4 SA + profiling** | Simulated annealing; one profiling pass written up (flame graph before/after, what changed) | SA rows filled; `docs/cpp-results.md` has the profile |
-| **C5 ship** | README section, v2.1.0 | CI green, release notes |
+| **C3 tabu** | Tabu search, CLI, benchmark script and `results/cpp_benchmark*.csv` | Section 4 table filled for tabu and tabu + polish |
+| **C4 SA + profiling** | Simulated annealing; one profiling pass written up | SA rows filled; `docs/cpp-results.md` has the profile |
+| **C5 ship** | README section, version 2.1.0 | CI green |
 
-Each milestone is one PR, merged before the next opens (no stacked PRs).
+arsh asked for the whole engine at once, so C1–C5 went into one pull request as separate commits.
 
 ## 7. Out of scope (scope guard)
 
@@ -181,9 +182,21 @@ Each milestone is one PR, merged before the next opens (no stacked PRs).
 
 ## 8. Pieces for arsh to write
 
-Interviewers will ask about any line of this code. Once arsh says how much C++ they have written, some pieces are
-left as small, well-specified tasks with tests already in place. Good candidates: the shift move and its delta (C2),
-the simulated-annealing acceptance and cooling (C4), and one GoogleTest hand case for the decoder (C2).
+Dropped: arsh asked for the whole engine to be built in one go. The code is written to be read. Every header
+starts with what it does and why, and the questions to prepare for are in
+[cpp-results.md](cpp-results.md#questions-to-be-ready-for).
+
+## 9. What changed while building
+
+| Plan | Built | Why |
+| --- | --- | --- |
+| Price every move each iteration | Price a random 10% of moves (a candidate list) | With the full scan, each step cost 10× more and the choice was deterministic. In a 3 s test on 3 windows it ended about 1.5% worse |
+| Diversify with a long-term frequency penalty | Restart from the best plan with 15 random flips | The frequency penalty made no measurable difference and was removed |
+| Late SKU orders allowed at cost $p_i$ | Every order on time unless `--allow-backlog` | The first runs found it cheaper to ship a little late. The v2 heuristics plan with no backlog, so that was not a fair comparison |
+| Build every move list, sample from it | Sample move slots with geometric gaps | The profile showed 25% of a step spent building the list and drawing one random number per move (see results) |
+| Pull-forward step if the decoder gap > 3% | Not built | The LP polish recovers only a small gap (see results), so the decoder's no-split rule costs little here |
+| Simulated annealing, droppable | Kept | It matches tabu search; the comparison is one of the findings |
+| Best bound from a 600 s MIP | As planned (`results/cpp_bounds.csv`) | |
 
 ## References
 

@@ -166,3 +166,77 @@ def plot_scenarios(df: pd.DataFrame, path: Path) -> None:
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
+
+
+ENGINE_COLORS = {"Tabu search (C++)": "#257de0", "Simulated annealing (C++)": "#f47230"}
+
+
+def plot_cpp_benchmark(summary: pd.DataFrame, path: Path) -> None:
+    """Gap to the best known plan against time: the C++ engines' budgets as lines, the Python/HiGHS
+    planners as grey points at the time they took."""
+    fig, ax = plt.subplots(figsize=(7, 4.2), dpi=150)
+    for name, color in ENGINE_COLORS.items():
+        part = summary[summary["method"] == name].sort_values("seconds")
+        x, y = part["seconds"], part["gap_best"] * 100
+        ax.plot(
+            x,
+            y,
+            color=color,
+            linewidth=2,
+            marker="o",
+            markersize=7,
+            markeredgecolor="white",
+            markeredgewidth=1.5,
+        )
+        offset = (8, 6) if name.startswith("Tabu") else (8, -12)
+        ax.annotate(
+            name,
+            (x.iloc[0], y.iloc[0]),
+            xytext=offset,
+            textcoords="offset points",
+            fontsize=8,
+            color=INK,
+        )
+    refs = {
+        "R&F + F&O (Python + HiGHS)": "R&F + F&O",
+        "Full MIP, 60 s (HiGHS)": "Full MIP 60 s",
+        "Full MIP, 600 s (HiGHS)": "Full MIP 600 s",
+    }
+    for method, label in refs.items():
+        row = summary[summary["method"] == method].iloc[0]
+        ax.plot(
+            row["seconds"],
+            row["gap_best"] * 100,
+            marker="s",
+            markersize=7,
+            color="#8a8f98",
+            markeredgecolor="white",
+            markeredgewidth=1.5,
+            linestyle="none",
+        )
+        ax.annotate(
+            label,
+            (row["seconds"], row["gap_best"] * 100),
+            xytext=(0, 9),
+            textcoords="offset points",
+            fontsize=8,
+            color=MUTED,
+            ha="center",
+        )
+    ax.set_xscale("log")
+    ax.set_xticks([1, 10, 60, 600])
+    ax.set_xticklabels(["1 s", "10 s", "60 s", "600 s"])
+    ax.set_xlim(0.6, 2000)
+    ax.set_ylim(bottom=-0.1)
+    ax.set_ylabel("Above the best known plan (%, mean of 5 windows)", fontsize=9, color=MUTED)
+    ax.set_xlabel("Time per 12-week plan (log scale)", fontsize=9, color=MUTED)
+    ax.set_title(
+        "In 1 s the C++ engines are within 1.6% of a 53 s MIP heuristic",
+        fontsize=10.5,
+        color=INK,
+        loc="left",
+    )
+    _style(ax)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
